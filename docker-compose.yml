@@ -1,0 +1,67 @@
+version: "3.9"
+
+services:
+  api:
+    build: .
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    environment:
+      - DATABASE_URL=postgresql+psycopg://app:app@db:5432/app
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      - LOG_LEVEL=INFO
+    ports: ["8000:8000"]
+    depends_on: [db, redis]
+    volumes: ["./:/code"]
+
+  worker:
+    build: .
+    command: celery -A app.worker.celery_app.celery_app worker --loglevel=INFO --concurrency=2
+    environment:
+      - DATABASE_URL=postgresql+psycopg://app:app@db:5432/app
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      - LOG_LEVEL=INFO
+    depends_on: [db, redis]
+    volumes: ["./:/code"]
+
+  beat:
+    build: .
+    command: celery -A app.worker.celery_app.celery_app beat --loglevel=INFO
+    environment:
+      - DATABASE_URL=postgresql+psycopg://app:app@db:5432/app
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      - LOG_LEVEL=INFO
+    depends_on: [redis, db]
+    volumes: ["./:/code"]
+
+  flower:
+    image: mher/flower:latest
+    environment:
+      - CELERY_BROKER_URL=redis://redis:6379/0
+    ports: ["5555:5555"]
+    depends_on: [redis]
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      - POSTGRES_USER=app
+      - POSTGRES_PASSWORD=app
+      - POSTGRES_DB=app
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+
+  migrate:
+    build: .
+    command: bash -lc "alembic upgrade head"
+    environment:
+      - DATABASE_URL=postgresql+psycopg://app:app@db:5432/app
+    depends_on: [db]
+    volumes: ["./:/code"]
+
+volumes:
+  pgdata:
